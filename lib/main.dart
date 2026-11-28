@@ -107,6 +107,8 @@ class _GamePageState extends State<GamePage>
   double animT = 0;
   double hurtFlash = 0;
   double winT = 0;
+  double coyote = 0;
+  double jumpBuffer = 0;
 
   // input
   final Map<int, String> _pointers = {};
@@ -259,6 +261,20 @@ class _GamePageState extends State<GamePage>
     // variable jump height: cut upward speed if released
     if (!_jumpHeld && vy < -300) vy = -300;
 
+    // robust grounded probe + coyote time + jump buffer so move+jump always works
+    final probe = _solidAt(px + 3, py + ph + 2) ||
+        _solidAt(px + pw - 3, py + ph + 2) ||
+        _solidAt(px + pw / 2, py + ph + 2);
+    if (probe) onGround = true;
+    coyote = onGround ? 0.1 : max(0, coyote - dt);
+    jumpBuffer = max(0, jumpBuffer - dt);
+    if (jumpBuffer > 0 && coyote > 0 && vy >= -1) {
+      vy = jumpVel;
+      onGround = false;
+      coyote = 0;
+      jumpBuffer = 0;
+    }
+
     // fell in a pit
     if (py > rows * tile + tile * 2) {
       _hurt(fell: true);
@@ -394,10 +410,7 @@ class _GamePageState extends State<GamePage>
     _pointers[e.pointer] = zone;
     if (zone == 'jump') {
       _jumpHeld = true;
-      if (onGround) {
-        vy = jumpVel;
-        onGround = false;
-      }
+      jumpBuffer = 0.14; // buffered; the update loop fires it when grounded
     }
   }
 
@@ -639,41 +652,77 @@ class GamePainter extends CustomPainter {
 
   void _hero(Canvas c, double t) {
     final cx = g.px + g.pw / 2;
-    final bodyCy = g.py + g.ph * 0.5;
-    final r = g.pw * 0.5;
+    final w = g.pw, hh = g.ph;
     final moving = (g.vx).abs() > 20 && g.onGround;
-    final legSwing = moving ? sin(g.animT * 16) * t * 0.08 : 0.0;
-    final squash = g.onGround ? 1.0 : 1.08;
+    final legSwing = moving ? sin(g.animT * 16) * w * 0.14 : 0.0;
 
     c.save();
-    c.translate(cx, bodyCy);
+    c.translate(cx, g.py + hh / 2);
     if (!g.facingRight) c.scale(-1, 1);
 
+    RRect rr(double x, double y, double ww, double hgt, double r) =>
+        RRect.fromRectAndRadius(
+            Rect.fromCenter(center: Offset(x, y), width: ww, height: hgt),
+            Radius.circular(r));
+
     // shadow
-    c.drawOval(Rect.fromCenter(center: Offset(0, g.ph * 0.52), width: g.pw * 1.1, height: g.ph * 0.14),
+    c.drawOval(
+        Rect.fromCenter(center: Offset(0, hh * 0.52), width: w * 1.1, height: hh * 0.12),
         Paint()..color = Colors.black.withOpacity(0.2));
-    // feet
-    final feet = Paint()..color = const Color(0xFFEF6C00);
-    c.drawOval(Rect.fromCenter(center: Offset(-r * 0.4 + legSwing, g.ph * 0.42), width: r * 0.5, height: r * 0.3), feet);
-    c.drawOval(Rect.fromCenter(center: Offset(r * 0.4 - legSwing, g.ph * 0.42), width: r * 0.5, height: r * 0.3), feet);
-    // body
-    final body = Rect.fromCenter(center: Offset.zero, width: g.pw * (2 - squash), height: g.ph * squash);
-    c.drawOval(body, Paint()..color = const Color(0xFFFF8F00));
-    c.drawOval(Rect.fromCenter(center: Offset(0, g.ph * 0.12), width: g.pw * 0.7, height: g.ph * 0.55),
-        Paint()..color = const Color(0xFFFFE0B2));
-    // antenna
-    c.drawLine(Offset(0, -g.ph * 0.5), Offset(0, -g.ph * 0.68),
-        Paint()..color = const Color(0xFFFF8F00)..strokeWidth = r * 0.14);
-    c.drawCircle(Offset(0, -g.ph * 0.72), r * 0.16, Paint()..color = const Color(0xFFFFD54F));
-    // eyes
-    for (final sx in [-1.0, 1.0]) {
-      c.drawCircle(Offset(sx * r * 0.42, -r * 0.25), r * 0.3, Paint()..color = Colors.white);
-      c.drawCircle(Offset(sx * r * 0.42 + r * 0.12, -r * 0.25), r * 0.14, Paint()..color = Colors.black);
-    }
-    // cheeks
-    for (final sx in [-1.0, 1.0]) {
-      c.drawCircle(Offset(sx * r * 0.7, r * 0.05), r * 0.13, Paint()..color = const Color(0xFFFFAB91));
-    }
+
+    // legs
+    final leg = Paint()..color = const Color(0xFF263238);
+    c.drawRRect(rr(-w * 0.2 + legSwing, hh * 0.42, w * 0.22, hh * 0.24, 4), leg);
+    c.drawRRect(rr(w * 0.2 - legSwing, hh * 0.42, w * 0.22, hh * 0.24, 4), leg);
+
+    // body / two-tone shirt (navy over red, like the photo)
+    final bodyRect = Rect.fromCenter(center: Offset(0, hh * 0.2), width: w, height: hh * 0.46);
+    c.save();
+    c.clipRRect(RRect.fromRectAndRadius(bodyRect, Radius.circular(w * 0.22)));
+    c.drawRect(
+        Rect.fromLTRB(bodyRect.left, bodyRect.top, bodyRect.right, bodyRect.center.dy),
+        Paint()..color = const Color(0xFF1A237E));
+    c.drawRect(
+        Rect.fromLTRB(bodyRect.left, bodyRect.center.dy, bodyRect.right, bodyRect.bottom),
+        Paint()..color = const Color(0xFFC62828));
+    c.restore();
+
+    // head (skin)
+    final headR = w * 0.52;
+    final headC = Offset(0, -hh * 0.26);
+    c.drawCircle(headC, headR, Paint()..color = const Color(0xFFE0A87E));
+    // hair
+    c.save();
+    c.clipPath(Path()..addOval(Rect.fromCircle(center: headC, radius: headR)));
+    c.drawRect(
+        Rect.fromCenter(
+            center: Offset(headC.dx, headC.dy - headR * 0.52),
+            width: headR * 2.3,
+            height: headR * 1.15),
+        Paint()..color = const Color(0xFF1A1A1A));
+    c.restore();
+    // sunglasses
+    final glY = headC.dy - headR * 0.02;
+    final lensW = headR * 0.5, lensH = headR * 0.42;
+    final gl = Paint()..color = const Color(0xFF151515);
+    c.drawRRect(rr(-headR * 0.34, glY, lensW, lensH, lensH * 0.45), gl);
+    c.drawRRect(rr(headR * 0.34, glY, lensW, lensH, lensH * 0.45), gl);
+    c.drawRect(
+        Rect.fromCenter(center: Offset(0, glY - lensH * 0.1), width: headR * 0.3, height: lensH * 0.22),
+        gl);
+    c.drawCircle(Offset(-headR * 0.44, glY - lensH * 0.15), lensH * 0.12,
+        Paint()..color = Colors.white.withOpacity(0.55));
+    c.drawCircle(Offset(headR * 0.26, glY - lensH * 0.15), lensH * 0.1,
+        Paint()..color = Colors.white.withOpacity(0.4));
+    // cool little smile
+    c.drawArc(
+        Rect.fromCenter(center: Offset(0, headC.dy + headR * 0.5), width: headR * 0.55, height: headR * 0.4),
+        0.25, pi - 0.5, false,
+        Paint()
+          ..color = const Color(0xFF5D4037)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = max(1.5, headR * 0.07));
+
     c.restore();
   }
 

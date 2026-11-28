@@ -1,7 +1,7 @@
 name: pixel_dash
 description: Pixel Dash - an original side-scrolling platformer.
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.4.0
