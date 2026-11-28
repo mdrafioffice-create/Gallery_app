@@ -480,29 +480,36 @@ class GamePainter extends CustomPainter {
     if (w == 0 || g.cols == 0) return;
     final tile = g.tile;
 
-    // sky
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, w, h),
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF4FC3F7), Color(0xFFB3E5FC)],
-        ).createShader(Rect.fromLTWH(0, 0, w, h)),
-    );
-    // parallax clouds & hills
-    final cloud = Paint()..color = Colors.white.withOpacity(0.85);
-    for (int i = 0; i < 6; i++) {
-      final cx = (i * w * 0.4 - g.cameraX * 0.3) % (w * 1.6) - w * 0.3;
-      final cy = h * (0.12 + 0.07 * (i % 3));
-      canvas.drawCircle(Offset(cx, cy), tile * 0.5, cloud);
-      canvas.drawCircle(Offset(cx + tile * 0.5, cy - tile * 0.2), tile * 0.6, cloud);
-      canvas.drawCircle(Offset(cx + tile, cy), tile * 0.5, cloud);
-    }
-    final hill = Paint()..color = const Color(0xFF81C784);
+    // classic bright arcade sky
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..color = const Color(0xFF5C94FC));
+
+    // far rounded hills
+    final hill = Paint()..color = const Color(0xFF3FA34D);
     for (int i = 0; i < 8; i++) {
-      final cx = (i * w * 0.3 - g.cameraX * 0.5) % (w * 1.8) - w * 0.3;
-      canvas.drawCircle(Offset(cx, h), tile * 2.2, hill);
+      final cx = (i * w * 0.34 - g.cameraX * 0.4) % (w * 1.9) - w * 0.3;
+      canvas.drawCircle(Offset(cx, h), tile * 2.4, hill);
+      canvas.drawCircle(Offset(cx + tile * 1.3, h), tile * 1.7, hill);
+    }
+    // bushes nearer the ground
+    final bush = Paint()..color = const Color(0xFF2E9E3F);
+    for (int i = 0; i < 7; i++) {
+      final cx = (i * w * 0.4 - g.cameraX * 0.7) % (w * 2.0) - w * 0.3;
+      final by = h - tile * 0.4;
+      for (final dx in [-0.6, 0.0, 0.6]) {
+        canvas.drawCircle(Offset(cx + dx * tile, by), tile * 0.5, bush);
+      }
+      canvas.drawCircle(Offset(cx, by - tile * 0.2), tile * 0.6, bush);
+    }
+    // blocky clouds
+    final cloud = Paint()..color = Colors.white;
+    for (int i = 0; i < 6; i++) {
+      final cx = (i * w * 0.42 - g.cameraX * 0.25) % (w * 1.7) - w * 0.3;
+      final cy = h * (0.12 + 0.08 * (i % 3));
+      canvas.drawCircle(Offset(cx, cy), tile * 0.44, cloud);
+      canvas.drawCircle(Offset(cx + tile * 0.5, cy - tile * 0.18), tile * 0.55, cloud);
+      canvas.drawCircle(Offset(cx + tile, cy), tile * 0.44, cloud);
+      canvas.drawRect(
+          Rect.fromLTWH(cx, cy, tile, tile * 0.44), cloud);
     }
 
     canvas.save();
@@ -574,44 +581,73 @@ class GamePainter extends CustomPainter {
 
   void _ground(Canvas c, double x, double y, double t, String above) {
     final top = above != 'X';
-    c.drawRect(Rect.fromLTWH(x, y, t, t), Paint()..color = const Color(0xFF6D4C41));
-    c.drawRect(Rect.fromLTWH(x, y, t, t),
-        Paint()..color = const Color(0xFF4E342E)..style = PaintingStyle.stroke..strokeWidth = 1);
-    if (top) {
-      c.drawRect(Rect.fromLTWH(x, y, t, t * 0.28),
-          Paint()..color = const Color(0xFF7CB342));
-      c.drawRect(Rect.fromLTWH(x, y + t * 0.28, t, t * 0.06),
-          Paint()..color = const Color(0xFF558B2F));
+    // brick block
+    c.drawRect(Rect.fromLTWH(x, y, t, t), Paint()..color = const Color(0xFFC1662F));
+    final mortar = Paint()
+      ..color = const Color(0xFF7A3B18)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = max(1.0, t * 0.03);
+    // two brick rows, offset like real brickwork
+    final rowH = t / 2;
+    for (int r = 0; r < 2; r++) {
+      final ry = y + r * rowH;
+      c.drawLine(Offset(x, ry), Offset(x + t, ry), mortar);
+      final off = r.isEven ? 0.0 : t * 0.5;
+      c.drawLine(Offset(x + off, ry), Offset(x + off, ry + rowH), mortar);
+      final off2 = (off + t * 0.5) % t;
+      if (off2 > 0) c.drawLine(Offset(x + off2, ry), Offset(x + off2, ry + rowH), mortar);
     }
-    // speckles
-    c.drawCircle(Offset(x + t * 0.3, y + t * 0.6), 2, Paint()..color = const Color(0x33000000));
-    c.drawCircle(Offset(x + t * 0.7, y + t * 0.8), 2, Paint()..color = const Color(0x33000000));
+    c.drawRect(Rect.fromLTWH(x, y, t, t), mortar);
+    // subtle top highlight
+    c.drawRect(Rect.fromLTWH(x, y, t, t * 0.08),
+        Paint()..color = const Color(0x33FFFFFF));
+    if (top) {
+      c.drawRect(Rect.fromLTWH(x, y, t, t * 0.22),
+          Paint()..color = const Color(0xFF5BB543));
+      c.drawRect(Rect.fromLTWH(x, y + t * 0.22, t, t * 0.05),
+          Paint()..color = const Color(0xFF3E8E2E));
+    }
   }
 
   void _platform(Canvas c, double x, double y, double t) {
-    final r = RRect.fromRectAndRadius(
-        Rect.fromLTWH(x, y, t, t * 0.5), const Radius.circular(6));
-    c.drawRRect(r, Paint()..color = const Color(0xFF8D6E63));
-    c.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, y, t, t * 0.16), const Radius.circular(6)),
-        Paint()..color = const Color(0xFFA1887F));
+    final rect = Rect.fromLTWH(x, y, t, t * 0.5);
+    // solid riveted block
+    c.drawRect(rect, Paint()..color = const Color(0xFFE2B24A));
+    c.drawRect(rect, Paint()..color = const Color(0xFFF4D37A)..blendMode = BlendMode.srcOver
+      ..style = PaintingStyle.fill);
+    c.drawRect(Rect.fromLTWH(x, y, t, t * 0.12), Paint()..color = const Color(0xFFFBE8A6));
+    c.drawRect(rect,
+        Paint()..color = const Color(0xFF8A6412)..style = PaintingStyle.stroke..strokeWidth = max(1.5, t * 0.04));
+    // corner rivets
+    final rivet = Paint()..color = const Color(0xFF8A6412);
+    for (final o in [
+      Offset(x + t * 0.14, y + t * 0.14),
+      Offset(x + t * 0.86, y + t * 0.14),
+      Offset(x + t * 0.14, y + t * 0.36),
+      Offset(x + t * 0.86, y + t * 0.36),
+    ]) {
+      c.drawCircle(o, t * 0.04, rivet);
+    }
   }
 
   void _flag(Canvas c, double fx, double t) {
     final groundY = (g.rows - 1) * t;
-    c.drawRect(Rect.fromLTWH(fx - 3, t * 1.2, 6, groundY - t * 1.2),
-        Paint()..color = const Color(0xFFCFD8DC));
+    // base block
+    c.drawRect(Rect.fromLTWH(fx - t * 0.3, groundY - t * 0.5, t * 0.6, t * 0.5),
+        Paint()..color = const Color(0xFF2E7D32));
+    // pole
+    c.drawRect(Rect.fromLTWH(fx - t * 0.05, t * 0.8, t * 0.1, groundY - t * 1.3),
+        Paint()..color = const Color(0xFFBDBDBD));
+    c.drawCircle(Offset(fx, t * 0.8), t * 0.16, Paint()..color = const Color(0xFFFFD54F));
+    // triangular flag
     final path = Path()
-      ..moveTo(fx + 3, t * 1.2)
-      ..lineTo(fx + t * 0.8, t * 1.5)
-      ..lineTo(fx + 3, t * 1.8)
+      ..moveTo(fx + t * 0.05, t * 1.0)
+      ..lineTo(fx + t * 0.95, t * 1.35)
+      ..lineTo(fx + t * 0.05, t * 1.7)
       ..close();
     c.drawPath(path, Paint()..color = const Color(0xFFE53935));
-    c.drawCircle(Offset(fx, t * 1.2), 7, Paint()..color = const Color(0xFFFFD54F));
+    c.drawPath(path, Paint()..color = const Color(0xFFB71C1C)..style = PaintingStyle.stroke..strokeWidth = 2);
   }
-
-  void _coinShine(Canvas c, Offset o, double r) {}
 
   void _enemy(Canvas c, Enemy e, double t) {
     final cx = e.x + t * 0.35;
