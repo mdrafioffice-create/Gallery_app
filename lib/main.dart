@@ -29,15 +29,15 @@ class PixelDashApp extends StatelessWidget {
 
 // ---------------------------------------------------------------- levels
 
-// Legend:  X ground   = breakable brick   o coin   E enemy   P player start   F flag
-// Gaps in the ground are kept to 2 tiles so they are fair to clear.
+// Legend:  X ground   = breakable brick   o coin   G grow berry   T throw gem
+//          E enemy   P player start   F flag.  Ground gaps are 2 tiles (fair to clear).
 const levels = <List<String>>[
   [
     '                                                                      ',
     '              o                             o o o                     ',
     '           ==o==                            =====                     ',
     '                          ooo                                         ',
-    '       o                  ===            o          ==o==      o      ',
+    '       o          G       ===            o          ==o==      o      ',
     '      ===        E                 o          E              =====   F',
     '  P          o        o       E        o           o      E          ',
     'XXXXXXXXXXXXX  XXXXXXXXXXXXXXX  XXXXXXXXXXXX  XXXXXXXXXXXXX  XXXXXXXXXXX',
@@ -46,11 +46,31 @@ const levels = <List<String>>[
     '                                                                              ',
     '         o o          o                   ==o==                               ',
     '        =====      ==o==                                  o o o                ',
-    '                              ooo                         =====                ',
+    '              T               ooo                         =====                ',
     '     o           o        E          o         o                   o          ',
-    '    ===     E                   ===        E        ==o==      E            F  ',
+    '    ===     E              G    ===        E        ==o==      E            F  ',
     ' P      o        o                   o                     o        o         ',
     'XXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXXXXXXXXXX',
+  ],
+  [
+    '                                                                                  ',
+    '            o o o              ==o==                 o o                           ',
+    '           =======                             G     ===                           ',
+    '                       ooo              E                      ==o==               ',
+    '      G        E                 o            o          E               o         ',
+    '   ===              o      ===        o   ===        o          ===           F    ',
+    ' P       o   E            o        o          E          o          o   E          ',
+    'XXXXXXXXXXX  XXXXXXXXX  XXXXXXXXXXX  XXXXXXXXX  XXXXXXXXXXX  XXXXXXXXX  XXXXXXXXXXXXX',
+  ],
+  [
+    '                                                                                      ',
+    '      o o         ==o==            T              o o o            ==o==               ',
+    '     =====                    ===              =======                      o          ',
+    '                 ooo                   E                        ==o==      ===         ',
+    '   G      E              o      E            o        E               o          o     ',
+    '  ===           o   ===      o       ===         o        ==o==            E        F  ',
+    ' P      o   E           o          o       E           o         o    E        o       ',
+    'XXXXXXXXX  XXXXXXXXXX  XXXXXXXXX  XXXXXXXXXX  XXXXXXXXX  XXXXXXXXXX  XXXXXXXXX  XXXXXXXX',
   ],
 ];
 
@@ -79,6 +99,22 @@ class BrickBreak {
   double age = 0;
 }
 
+class Power {
+  Power(this.x, this.y, this.kind); // kind 0 = grow, 1 = throw
+  double x, y;
+  final int kind;
+  bool taken = false;
+  double bob = 0;
+}
+
+class Shot {
+  Shot(this.x, this.y, this.vx);
+  double x, y, vx;
+  double vy = -120;
+  double life = 0;
+  bool dead = false;
+}
+
 class GamePage extends StatefulWidget {
   const GamePage({super.key});
   @override
@@ -105,6 +141,8 @@ class _GamePageState extends State<GamePage>
   final List<Enemy> enemies = [];
   final List<Coin> coinList = [];
   final List<BrickBreak> bricks = [];
+  final List<Power> powers = [];
+  final List<Shot> shots = [];
   double flagX = 0;
   double cameraX = 0;
 
@@ -117,6 +155,9 @@ class _GamePageState extends State<GamePage>
   double winT = 0;
   double coyote = 0;
   double jumpBuffer = 0;
+  int power = 0; // 0 small, 1 big, 2 throw
+  double invuln = 0;
+  double throwCd = 0;
 
   // input
   final Map<int, String> _pointers = {};
@@ -124,8 +165,8 @@ class _GamePageState extends State<GamePage>
   bool get rightHeld => _pointers.containsValue('right');
   bool _jumpHeld = false;
 
-  double get pw => tile * 0.62;
-  double get ph => tile * 0.78;
+  double get pw => tile * (power >= 1 ? 0.7 : 0.62);
+  double get ph => tile * (power >= 1 ? 1.02 : 0.78);
   double get w => size.width;
   double get h => size.height;
   double get levelW => cols * tile;
@@ -158,6 +199,8 @@ class _GamePageState extends State<GamePage>
     enemies.clear();
     coinList.clear();
     bricks.clear();
+    powers.clear();
+    shots.clear();
     flagX = (maxLen - 1) * tile;
     for (int r = 0; r < rows; r++) {
       for (int c = 0; c < cols; c++) {
@@ -172,6 +215,10 @@ class _GamePageState extends State<GamePage>
           enemies.add(Enemy(x, y));
         } else if (ch == 'o') {
           coinList.add(Coin(x + tile * 0.5, y + tile * 0.5));
+        } else if (ch == 'G') {
+          powers.add(Power(x + tile * 0.5, y + tile * 0.5, 0));
+        } else if (ch == 'T') {
+          powers.add(Power(x + tile * 0.5, y + tile * 0.5, 1));
         } else if (ch == 'F') {
           flagX = x;
         }
@@ -300,6 +347,9 @@ class _GamePageState extends State<GamePage>
       return;
     }
 
+    if (invuln > 0) invuln = max(0, invuln - dt);
+    if (throwCd > 0) throwCd = max(0, throwCd - dt);
+
     // camera
     cameraX = (px + pw / 2 - w * 0.4).clamp(0, max(0.0, levelW - w));
 
@@ -313,6 +363,47 @@ class _GamePageState extends State<GamePage>
         HapticFeedback.selectionClick();
       }
     }
+
+    // power-ups
+    for (final p in powers) {
+      if (p.taken) continue;
+      if ((p.x - (px + pw / 2)).abs() < tile * 0.6 &&
+          (p.y - (py + ph / 2)).abs() < tile * 0.75) {
+        p.taken = true;
+        HapticFeedback.mediumImpact();
+        if (p.kind == 0) {
+          if (power < 1) {
+            _setPower(1);
+          } else {
+            coins += 5;
+          }
+        } else {
+          _setPower(2);
+        }
+      }
+    }
+    powers.removeWhere((p) => p.taken);
+
+    // thrown energy shots
+    for (final s in shots) {
+      s.life += dt;
+      s.x += s.vx * dt;
+      s.vy += gravity * 0.5 * dt;
+      s.y += s.vy * dt;
+      if (_solidAt(s.x, s.y + tile * 0.12) && s.vy > 0) s.vy = -tile * 7;
+      if (_solidAt(s.x + (s.vx > 0 ? tile * 0.12 : -tile * 0.12), s.y)) s.dead = true;
+      if (s.life > 2.5) s.dead = true;
+      for (final e in enemies) {
+        if (e.dead) continue;
+        if ((e.x + tile * 0.35 - s.x).abs() < tile * 0.42 &&
+            (e.y + tile * 0.35 - s.y).abs() < tile * 0.42) {
+          e.dead = true;
+          s.dead = true;
+          coins += 2;
+        }
+      }
+    }
+    shots.removeWhere((s) => s.dead);
 
     // enemies
     for (final e in enemies) {
@@ -334,7 +425,7 @@ class _GamePageState extends State<GamePage>
           vy = jumpVel * 0.6;
           coins += 2;
           HapticFeedback.mediumImpact();
-        } else {
+        } else if (invuln <= 0) {
           _hurt();
           return;
         }
@@ -355,8 +446,18 @@ class _GamePageState extends State<GamePage>
   }
 
   void _hurt({bool fell = false}) {
+    // a power-up acts as a shield: lose the power instead of a life
+    if (!fell && power > 0) {
+      _setPower(power - 1);
+      invuln = 1.5;
+      hurtFlash = 0.6;
+      HapticFeedback.heavyImpact();
+      return;
+    }
     lives--;
     hurtFlash = 1;
+    power = 0;
+    invuln = 0;
     HapticFeedback.heavyImpact();
     if (lives <= 0) {
       phase = Phase.dead;
@@ -367,6 +468,24 @@ class _GamePageState extends State<GamePage>
     } else {
       _loadLevel(level); // respawn, keep lives & coins
     }
+  }
+
+  void _setPower(int p) {
+    final oldPh = ph, oldPw = pw;
+    power = p.clamp(0, 2);
+    py -= (ph - oldPh); // keep feet planted as size changes
+    px -= (pw - oldPw) / 2;
+    int guard = 0;
+    while (_rectSolid(px, py, pw, ph) && guard++ < 220) {
+      py -= 1;
+    }
+  }
+
+  void _throw() {
+    if (power < 2 || throwCd > 0) return;
+    throwCd = 0.35;
+    final dir = facingRight ? 1.0 : -1.0;
+    shots.add(Shot(px + pw / 2 + dir * pw * 0.6, py + ph * 0.35, dir * 430));
   }
 
   void _tryBreakAbove() {
@@ -439,6 +558,8 @@ class _GamePageState extends State<GamePage>
       level = 0;
       lives = 3;
       coins = 0;
+      power = 0;
+      invuln = 0;
       _startLevel();
       return;
     }
@@ -455,6 +576,8 @@ class _GamePageState extends State<GamePage>
     if (zone == 'jump') {
       _jumpHeld = true;
       jumpBuffer = 0.14; // buffered; the update loop fires it when grounded
+    } else if (zone == 'throw') {
+      _throw();
     }
   }
 
@@ -472,6 +595,7 @@ class _GamePageState extends State<GamePage>
 
   String _zoneFor(Offset p) {
     if (jumpRect.contains(p)) return 'jump';
+    if (power >= 2 && throwRect.contains(p)) return 'throw';
     if (leftRect.contains(p)) return 'left';
     if (rightRect.contains(p)) return 'right';
     return 'none';
@@ -484,6 +608,8 @@ class _GamePageState extends State<GamePage>
       Rect.fromLTWH(w * 0.02 + _btn + 10, h - _btn - 12, _btn, _btn);
   Rect get jumpRect =>
       Rect.fromLTWH(w - _btn - w * 0.02, h - _btn - 12, _btn, _btn);
+  Rect get throwRect =>
+      Rect.fromLTWH(w - 2 * _btn - 10 - w * 0.02, h - _btn - 12, _btn, _btn);
 
   @override
   Widget build(BuildContext context) {
@@ -590,13 +716,30 @@ class GamePainter extends CustomPainter {
           Paint()..color = const Color(0xFFFFD54F));
     }
 
+    // power-ups
+    for (final p in g.powers) {
+      if (p.taken) continue;
+      final bob = sin(g.animT * 4 + p.x * 0.05) * tile * 0.08;
+      _power(canvas, p.x, p.y + bob, tile, p.kind);
+    }
+
     // enemies
     for (final e in g.enemies) {
       _enemy(canvas, e, tile);
     }
 
-    // player
-    _hero(canvas, tile);
+    // thrown energy shots
+    for (final s in g.shots) {
+      canvas.drawCircle(Offset(s.x, s.y), tile * 0.17,
+          Paint()..color = const Color(0xFF00E5FF).withOpacity(0.35));
+      canvas.drawCircle(Offset(s.x, s.y), tile * 0.1, Paint()..color = const Color(0xFF18FFFF));
+      canvas.drawCircle(Offset(s.x - tile * 0.03, s.y - tile * 0.03), tile * 0.04,
+          Paint()..color = Colors.white);
+    }
+
+    // player (blinks while briefly invulnerable)
+    final blink = g.invuln > 0 && ((g.invuln * 12).floor() % 2 == 0);
+    if (!blink) _hero(canvas, tile);
 
     // breaking brick bits
     for (final b in g.bricks) {
@@ -750,6 +893,43 @@ class GamePainter extends CustomPainter {
     }
   }
 
+  void _power(Canvas c, double x, double y, double t, int kind) {
+    final r = t * 0.3;
+    final glow = 0.5 + 0.5 * sin(g.animT * 6).abs();
+    if (kind == 0) {
+      // Grow Berry — green glowing orb with a leaf
+      c.drawCircle(Offset(x, y), r * 1.3, Paint()..color = const Color(0xFF66BB6A).withOpacity(0.3 * glow));
+      c.drawCircle(Offset(x, y), r, Paint()..color = const Color(0xFF2E7D32));
+      c.drawCircle(Offset(x, y), r * 0.78, Paint()..color = const Color(0xFF66BB6A));
+      c.drawCircle(Offset(x - r * 0.3, y - r * 0.3), r * 0.22, Paint()..color = Colors.white.withOpacity(0.8));
+      // leaf
+      final leaf = Path()
+        ..moveTo(x, y - r)
+        ..quadraticBezierTo(x + r * 0.5, y - r * 1.4, x + r * 0.1, y - r * 1.7)
+        ..quadraticBezierTo(x - r * 0.2, y - r * 1.3, x, y - r)
+        ..close();
+      c.drawPath(leaf, Paint()..color = const Color(0xFF43A047));
+    } else {
+      // Power Gem — cyan diamond with a spark
+      c.drawCircle(Offset(x, y), r * 1.3, Paint()..color = const Color(0xFF00E5FF).withOpacity(0.3 * glow));
+      final gem = Path()
+        ..moveTo(x, y - r)
+        ..lineTo(x + r * 0.8, y)
+        ..lineTo(x, y + r)
+        ..lineTo(x - r * 0.8, y)
+        ..close();
+      c.drawPath(gem, Paint()..color = const Color(0xFF00B8D4));
+      final gem2 = Path()
+        ..moveTo(x, y - r * 0.6)
+        ..lineTo(x + r * 0.45, y)
+        ..lineTo(x, y + r * 0.6)
+        ..lineTo(x - r * 0.45, y)
+        ..close();
+      c.drawPath(gem2, Paint()..color = const Color(0xFF84FFFF));
+      c.drawCircle(Offset(x - r * 0.2, y - r * 0.2), r * 0.12, Paint()..color = Colors.white);
+    }
+  }
+
   void _hero(Canvas c, double t) {
     final cx = g.px + g.pw / 2;
     final w = g.pw, hh = g.ph;
@@ -843,13 +1023,17 @@ class GamePainter extends CustomPainter {
   void _controls(Canvas c) {
     final o = Paint()..color = Colors.white.withOpacity(0.3);
     final icon = Paint()..color = Colors.white.withOpacity(0.9);
-    for (final e in [
+    final zones = [
       [g.leftRect, 'L'],
       [g.rightRect, 'R'],
       [g.jumpRect, 'J'],
-    ]) {
+    ];
+    if (g.power >= 2) zones.add([g.throwRect, 'T']);
+    for (final e in zones) {
       final r = e[0] as Rect;
-      c.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(r.width * 0.3)), o);
+      final isThrow = e[1] == 'T';
+      c.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(r.width * 0.3)),
+          isThrow ? (Paint()..color = const Color(0xFF00B8D4).withOpacity(0.4)) : o);
       final cx = r.center.dx, cy = r.center.dy, s = r.width * 0.2;
       if (e[1] == 'L') {
         final p = Path()..moveTo(cx + s * 0.6, cy - s)..lineTo(cx - s * 0.6, cy)..lineTo(cx + s * 0.6, cy + s)..close();
@@ -857,10 +1041,14 @@ class GamePainter extends CustomPainter {
       } else if (e[1] == 'R') {
         final p = Path()..moveTo(cx - s * 0.6, cy - s)..lineTo(cx + s * 0.6, cy)..lineTo(cx - s * 0.6, cy + s)..close();
         c.drawPath(p, icon);
-      } else {
+      } else if (e[1] == 'J') {
         final p = Path()..moveTo(cx, cy - s)..lineTo(cx - s, cy + s * 0.5)..lineTo(cx + s, cy + s * 0.5)..close();
         c.drawPath(p, icon);
         _text(c, 'JUMP', r.height * 0.14, Offset(cx, cy + s * 1.2));
+      } else {
+        c.drawCircle(Offset(cx, cy - s * 0.2), s * 0.7, Paint()..color = const Color(0xFF18FFFF));
+        c.drawCircle(Offset(cx - s * 0.2, cy - s * 0.4), s * 0.25, Paint()..color = Colors.white);
+        _text(c, 'THROW', r.height * 0.13, Offset(cx, cy + s * 1.2));
       }
     }
   }
