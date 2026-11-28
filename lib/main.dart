@@ -29,27 +29,28 @@ class PixelDashApp extends StatelessWidget {
 
 // ---------------------------------------------------------------- levels
 
-// Legend:  X ground   = platform   o coin   E enemy   P player start   F flag
+// Legend:  X ground   = breakable brick   o coin   E enemy   P player start   F flag
+// Gaps in the ground are kept to 2 tiles so they are fair to clear.
 const levels = <List<String>>[
   [
     '                                                                      ',
-    '                                                                      ',
-    '              ooo                             ooo                     ',
-    '             =====            ===             ===            o o o    ',
-    '                        ooo              E                  =======   ',
-    '        o              =====      o                 o                F',
-    '   P        E                           o      E          o          ',
-    'XXXXXXXXXXXXXXX   XXXXXXXXXXXXXXXXXX   XXXXXXXXXXXXXXXX   XXXXXXXXXXXXX',
+    '              o                             o o o                     ',
+    '           ==o==                            =====                     ',
+    '                          ooo                                         ',
+    '       o                  ===            o          ==o==      o      ',
+    '      ===        E                 o          E              =====   F',
+    '  P          o        o       E        o           o      E          ',
+    'XXXXXXXXXXXXX  XXXXXXXXXXXXXXX  XXXXXXXXXXXX  XXXXXXXXXXXXX  XXXXXXXXXXX',
   ],
   [
     '                                                                              ',
-    '          ooo                   E           ooo                               ',
-    '         =====       ===       ===         =====        ===        o o o      ',
-    '                    ooo                              E             =======     ',
-    '      o            =====     o        o        =====        o                 ',
-    '  P      E    o                  E                     o        E            F',
-    '      XXXX        XXXXX      XXXXXXXXX      XXXX     XXXXXXXX       XXXXXXXXXXXX',
-    'XXXXXXXXXXXX   XXXXXXXXXXX  XXXXXXXXXX   XXXXXXXXX XXXXXXXXXXX   XXXXXXXXXXXXXXX',
+    '         o o          o                   ==o==                               ',
+    '        =====      ==o==                                  o o o                ',
+    '                              ooo                         =====                ',
+    '     o           o        E          o         o                   o          ',
+    '    ===     E                   ===        E        ==o==      E            F  ',
+    ' P      o        o                   o                     o        o         ',
+    'XXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXXXXXXXXXX',
   ],
 ];
 
@@ -70,6 +71,12 @@ class Coin {
   final double x, y;
   bool taken = false;
   double spin = 0;
+}
+
+class BrickBreak {
+  BrickBreak(this.x, this.y);
+  final double x, y;
+  double age = 0;
 }
 
 class GamePage extends StatefulWidget {
@@ -97,6 +104,7 @@ class _GamePageState extends State<GamePage>
   late List<String> grid;
   final List<Enemy> enemies = [];
   final List<Coin> coinList = [];
+  final List<BrickBreak> bricks = [];
   double flagX = 0;
   double cameraX = 0;
 
@@ -122,9 +130,9 @@ class _GamePageState extends State<GamePage>
   double get h => size.height;
   double get levelW => cols * tile;
 
-  static const gravity = 2600.0;
-  static const moveSpeed = 250.0;
-  static const jumpVel = -900.0;
+  static const gravity = 2500.0;
+  static const moveSpeed = 280.0;
+  static const jumpVel = -1000.0;
 
   @override
   void initState() {
@@ -149,6 +157,7 @@ class _GamePageState extends State<GamePage>
     cols = maxLen;
     enemies.clear();
     coinList.clear();
+    bricks.clear();
     flagX = (maxLen - 1) * tile;
     for (int r = 0; r < rows; r++) {
       for (int c = 0; c < cols; c++) {
@@ -216,6 +225,10 @@ class _GamePageState extends State<GamePage>
     for (final c in coinList) {
       c.spin += dt * 6;
     }
+    for (final b in bricks) {
+      b.age += dt;
+    }
+    bricks.removeWhere((b) => b.age > 0.5);
 
     if (phase == Phase.levelDone) {
       winT += dt;
@@ -223,12 +236,16 @@ class _GamePageState extends State<GamePage>
     }
     if (phase != Phase.playing) return;
 
-    // horizontal input
+    // horizontal input — keep momentum in the air so jumps carry across gaps
     double target = 0;
     if (leftHeld) target -= moveSpeed;
     if (rightHeld) target += moveSpeed;
-    vx += (target - vx) * min(1.0, dt * 14);
-    if (target != 0) facingRight = target > 0;
+    if (target != 0) {
+      vx += (target - vx) * min(1.0, dt * (onGround ? 20 : 12));
+      facingRight = target > 0;
+    } else {
+      vx += (0 - vx) * min(1.0, dt * (onGround ? 18 : 2.0));
+    }
 
     // gravity
     vy += gravity * dt;
@@ -250,8 +267,10 @@ class _GamePageState extends State<GamePage>
     py += vy * dt;
     onGround = false;
     if (_rectSolid(px, py, pw, ph)) {
+      if (vy < 0) _tryBreakAbove(); // head-bonk breaks brick blocks
       final dir = vy > 0 ? -1 : 1;
-      while (_rectSolid(px, py, pw, ph)) {
+      int guard = 0;
+      while (_rectSolid(px, py, pw, ph) && guard++ < 300) {
         py += dir.toDouble();
       }
       if (vy > 0) onGround = true;
@@ -347,6 +366,31 @@ class _GamePageState extends State<GamePage>
       }
     } else {
       _loadLevel(level); // respawn, keep lives & coins
+    }
+  }
+
+  void _tryBreakAbove() {
+    final topY = py - 1;
+    final row = (topY / tile).floor();
+    if (row < 0 || row >= rows) return;
+    final colsHit = <int>{
+      (px / tile).floor(),
+      ((px + pw / 2) / tile).floor(),
+      ((px + pw) / tile).floor(),
+    };
+    bool broke = false;
+    for (final c in colsHit) {
+      if (c < 0 || c >= cols) continue;
+      if (grid[row][c] == '=') {
+        grid[row] = grid[row].replaceRange(c, c + 1, ' ');
+        bricks.add(BrickBreak(c * tile + tile / 2, row * tile + tile / 2));
+        coins += 3;
+        broke = true;
+      }
+    }
+    if (broke) {
+      vy = 120; // bounce the head back down a touch
+      HapticFeedback.mediumImpact();
     }
   }
 
@@ -554,6 +598,11 @@ class GamePainter extends CustomPainter {
     // player
     _hero(canvas, tile);
 
+    // breaking brick bits
+    for (final b in g.bricks) {
+      _brickBits(canvas, b, tile);
+    }
+
     canvas.restore();
 
     // HUD
@@ -610,23 +659,38 @@ class GamePainter extends CustomPainter {
   }
 
   void _platform(Canvas c, double x, double y, double t) {
-    final rect = Rect.fromLTWH(x, y, t, t * 0.5);
-    // solid riveted block
-    c.drawRect(rect, Paint()..color = const Color(0xFFE2B24A));
-    c.drawRect(rect, Paint()..color = const Color(0xFFF4D37A)..blendMode = BlendMode.srcOver
-      ..style = PaintingStyle.fill);
-    c.drawRect(Rect.fromLTWH(x, y, t, t * 0.12), Paint()..color = const Color(0xFFFBE8A6));
-    c.drawRect(rect,
-        Paint()..color = const Color(0xFF8A6412)..style = PaintingStyle.stroke..strokeWidth = max(1.5, t * 0.04));
-    // corner rivets
-    final rivet = Paint()..color = const Color(0xFF8A6412);
-    for (final o in [
-      Offset(x + t * 0.14, y + t * 0.14),
-      Offset(x + t * 0.86, y + t * 0.14),
-      Offset(x + t * 0.14, y + t * 0.36),
-      Offset(x + t * 0.86, y + t * 0.36),
+    // breakable brick block (full tile)
+    c.drawRect(Rect.fromLTWH(x, y, t, t), Paint()..color = const Color(0xFFCE8A4E));
+    final mortar = Paint()
+      ..color = const Color(0xFF8A5523)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = max(1.0, t * 0.035);
+    final rowH = t / 2;
+    for (int r = 0; r < 2; r++) {
+      final ry = y + r * rowH;
+      c.drawLine(Offset(x, ry), Offset(x + t, ry), mortar);
+      final off = r.isEven ? t * 0.5 : 0.0;
+      c.drawLine(Offset(x + off, ry), Offset(x + off, ry + rowH), mortar);
+    }
+    // highlight so it reads as a hittable block
+    c.drawRect(Rect.fromLTWH(x, y, t, t * 0.1), Paint()..color = const Color(0x44FFFFFF));
+    c.drawRect(Rect.fromLTWH(x, y, t, t), mortar);
+  }
+
+  void _brickBits(Canvas c, BrickBreak b, double t) {
+    final k = b.age / 0.5;
+    final a = (1 - k).clamp(0.0, 1.0);
+    final p = Paint()..color = const Color(0xFFCE8A4E).withOpacity(a);
+    final s = t * 0.18;
+    for (final dir in [
+      Offset(-1, -1.6),
+      Offset(1, -1.6),
+      Offset(-1, -0.6),
+      Offset(1, -0.6),
     ]) {
-      c.drawCircle(o, t * 0.04, rivet);
+      final px2 = b.x + dir.dx * t * 0.5 * k;
+      final py2 = b.y + dir.dy * t * k + t * k * k * 1.2;
+      c.drawRect(Rect.fromCenter(center: Offset(px2, py2), width: s, height: s), p);
     }
   }
 
