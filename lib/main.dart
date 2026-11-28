@@ -930,11 +930,12 @@ class GamePainter extends CustomPainter {
     }
   }
 
+  // Original gnome hero, shaded to read as a 3D-rendered character.
   void _hero(Canvas c, double t) {
     final cx = g.px + g.pw / 2;
     final w = g.pw, hh = g.ph;
     final moving = (g.vx).abs() > 20 && g.onGround;
-    final legSwing = moving ? sin(g.animT * 16) * w * 0.14 : 0.0;
+    final legSwing = moving ? sin(g.animT * 16) * w * 0.16 : 0.0;
 
     c.save();
     c.translate(cx, g.py + hh / 2);
@@ -944,64 +945,106 @@ class GamePainter extends CustomPainter {
         RRect.fromRectAndRadius(
             Rect.fromCenter(center: Offset(x, y), width: ww, height: hgt),
             Radius.circular(r));
+    // radial shade: a sphere-like fill (light top-left)
+    Paint sphere(Offset ctr, double rad, Color base) => Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.4, -0.5),
+        radius: 1.0,
+        colors: [
+          Color.lerp(base, Colors.white, 0.45)!,
+          base,
+          Color.lerp(base, Colors.black, 0.3)!,
+        ],
+        stops: const [0.0, 0.55, 1.0],
+      ).createShader(Rect.fromCircle(center: ctr, radius: rad));
 
-    // shadow
+    // ground shadow
     c.drawOval(
-        Rect.fromCenter(center: Offset(0, hh * 0.52), width: w * 1.1, height: hh * 0.12),
-        Paint()..color = Colors.black.withOpacity(0.2));
+        Rect.fromCenter(center: Offset(0, hh * 0.52), width: w * 1.1, height: hh * 0.13),
+        Paint()..color = Colors.black.withOpacity(0.22));
 
-    // legs
-    final leg = Paint()..color = const Color(0xFF263238);
-    c.drawRRect(rr(-w * 0.2 + legSwing, hh * 0.42, w * 0.22, hh * 0.24, 4), leg);
-    c.drawRRect(rr(w * 0.2 - legSwing, hh * 0.42, w * 0.22, hh * 0.24, 4), leg);
+    // legs (green) + boots (brown)
+    final pant = const Color(0xFF4CAF50);
+    final boot = const Color(0xFF5D4037);
+    for (final s in [1.0, -1.0]) {
+      final lx = s * w * 0.2 + (s > 0 ? legSwing : -legSwing);
+      c.drawRRect(rr(lx, hh * 0.34, w * 0.2, hh * 0.22, w * 0.08),
+          sphere(Offset(lx, hh * 0.34), w * 0.2, pant));
+      c.drawOval(
+          Rect.fromCenter(center: Offset(lx + w * 0.06, hh * 0.47), width: w * 0.28, height: hh * 0.14),
+          sphere(Offset(lx, hh * 0.47), w * 0.2, boot));
+    }
 
-    // body / two-tone shirt (navy over red, like the photo)
-    final bodyRect = Rect.fromCenter(center: Offset(0, hh * 0.2), width: w, height: hh * 0.46);
-    c.save();
-    c.clipRRect(RRect.fromRectAndRadius(bodyRect, Radius.circular(w * 0.22)));
-    c.drawRect(
-        Rect.fromLTRB(bodyRect.left, bodyRect.top, bodyRect.right, bodyRect.center.dy),
-        Paint()..color = const Color(0xFF1A237E));
-    c.drawRect(
-        Rect.fromLTRB(bodyRect.left, bodyRect.center.dy, bodyRect.right, bodyRect.bottom),
-        Paint()..color = const Color(0xFFC62828));
-    c.restore();
+    // torso — cream shirt
+    final torso = Rect.fromCenter(center: Offset(0, hh * 0.16), width: w * 0.98, height: hh * 0.46);
+    c.drawRRect(RRect.fromRectAndRadius(torso, Radius.circular(w * 0.28)),
+        sphere(torso.center, w * 0.6, const Color(0xFFD7CCC8)));
+    // brown vest (two panels, open V at the chest)
+    final vest = const Color(0xFF6D4C41);
+    final vp = sphere(Offset(0, hh * 0.18), w * 0.6, vest);
+    c.drawPath(
+        Path()
+          ..moveTo(-w * 0.49, hh * -0.05)
+          ..lineTo(-w * 0.12, hh * 0.02)
+          ..lineTo(-w * 0.12, hh * 0.4)
+          ..lineTo(-w * 0.49, hh * 0.4)
+          ..close(),
+        vp);
+    c.drawPath(
+        Path()
+          ..moveTo(w * 0.49, hh * -0.05)
+          ..lineTo(w * 0.12, hh * 0.02)
+          ..lineTo(w * 0.12, hh * 0.4)
+          ..lineTo(w * 0.49, hh * 0.4)
+          ..close(),
+        vp);
+    // belt + buckle
+    c.drawRRect(rr(0, hh * 0.3, w * 0.98, hh * 0.09, 3),
+        Paint()..color = const Color(0xFF3E2723));
+    c.drawRRect(rr(0, hh * 0.3, w * 0.18, hh * 0.1, 2),
+        Paint()..color = const Color(0xFFFFC107));
 
-    // head (skin)
-    final headR = w * 0.52;
-    final headC = Offset(0, -hh * 0.26);
-    c.drawCircle(headC, headR, Paint()..color = const Color(0xFFE0A87E));
-    // hair
-    c.save();
-    c.clipPath(Path()..addOval(Rect.fromCircle(center: headC, radius: headR)));
-    c.drawRect(
-        Rect.fromCenter(
-            center: Offset(headC.dx, headC.dy - headR * 0.52),
-            width: headR * 2.3,
-            height: headR * 1.15),
-        Paint()..color = const Color(0xFF1A1A1A));
-    c.restore();
-    // sunglasses
-    final glY = headC.dy - headR * 0.02;
-    final lensW = headR * 0.5, lensH = headR * 0.42;
-    final gl = Paint()..color = const Color(0xFF151515);
-    c.drawRRect(rr(-headR * 0.34, glY, lensW, lensH, lensH * 0.45), gl);
-    c.drawRRect(rr(headR * 0.34, glY, lensW, lensH, lensH * 0.45), gl);
-    c.drawRect(
-        Rect.fromCenter(center: Offset(0, glY - lensH * 0.1), width: headR * 0.3, height: lensH * 0.22),
-        gl);
-    c.drawCircle(Offset(-headR * 0.44, glY - lensH * 0.15), lensH * 0.12,
-        Paint()..color = Colors.white.withOpacity(0.55));
-    c.drawCircle(Offset(headR * 0.26, glY - lensH * 0.15), lensH * 0.1,
-        Paint()..color = Colors.white.withOpacity(0.4));
-    // cool little smile
+    // head
+    final headR = w * 0.48;
+    final headC = Offset(0, -hh * 0.2);
+    c.drawCircle(headC, headR, sphere(headC, headR, const Color(0xFFE8B98F)));
+    // ears
+    for (final s in [-1.0, 1.0]) {
+      c.drawCircle(Offset(s * headR * 0.95, headC.dy + headR * 0.15), headR * 0.2,
+          sphere(Offset(s * headR * 0.95, headC.dy), headR * 0.2, const Color(0xFFE0A87E)));
+    }
+    // rounded nose
+    c.drawCircle(Offset(headR * 0.1, headC.dy + headR * 0.28), headR * 0.22,
+        sphere(Offset(headR * 0.1, headC.dy + headR * 0.28), headR * 0.22, const Color(0xFFE6A77E)));
+    // eyes
+    for (final s in [-1.0, 1.0]) {
+      final ex = s * headR * 0.36, ey = headC.dy - headR * 0.02;
+      c.drawCircle(Offset(ex, ey), headR * 0.24, Paint()..color = Colors.white);
+      c.drawCircle(Offset(ex + headR * 0.08, ey + headR * 0.02), headR * 0.12, Paint()..color = const Color(0xFF3E2723));
+      c.drawCircle(Offset(ex + headR * 0.11, ey - headR * 0.02), headR * 0.04, Paint()..color = Colors.white);
+    }
+    // rosy cheeks + smile
+    for (final s in [-1.0, 1.0]) {
+      c.drawCircle(Offset(s * headR * 0.6, headC.dy + headR * 0.35), headR * 0.14,
+          Paint()..color = const Color(0x55E57373));
+    }
     c.drawArc(
-        Rect.fromCenter(center: Offset(0, headC.dy + headR * 0.5), width: headR * 0.55, height: headR * 0.4),
-        0.25, pi - 0.5, false,
-        Paint()
-          ..color = const Color(0xFF5D4037)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = max(1.5, headR * 0.07));
+        Rect.fromCenter(center: Offset(headR * 0.05, headC.dy + headR * 0.45), width: headR * 0.5, height: headR * 0.4),
+        0.2, pi - 0.4, false,
+        Paint()..color = const Color(0xFF5D4037)..style = PaintingStyle.stroke..strokeWidth = max(1.5, headR * 0.08));
+
+    // green gnome cap: dome + folded brim + drooping tip with pom
+    final capBase = const Color(0xFF43A047);
+    c.drawCircle(Offset(0, headC.dy - headR * 0.45), headR * 0.98,
+        sphere(Offset(0, headC.dy - headR * 0.45), headR * 0.98, capBase));
+    // drooping tip
+    c.drawCircle(Offset(headR * 0.85, headC.dy - headR * 1.0), headR * 0.34,
+        sphere(Offset(headR * 0.85, headC.dy - headR * 1.0), headR * 0.34, capBase));
+    c.drawCircle(Offset(headR * 1.08, headC.dy - headR * 0.78), headR * 0.2,
+        Paint()..color = const Color(0xFFC8E6C9));
+    // folded brim
+    c.drawRRect(rr(0, headC.dy - headR * 0.48, headR * 2.15, headR * 0.44, headR * 0.22),
+        sphere(Offset(0, headC.dy - headR * 0.48), headR * 1.0, const Color(0xFF2E7D32)));
 
     c.restore();
   }
