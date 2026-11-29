@@ -31,46 +31,50 @@ class PixelDashApp extends StatelessWidget {
 
 // Legend:  X ground   = breakable brick   o coin   G grow berry   T throw gem
 //          E enemy   P player start   F flag.  Ground gaps are 2 tiles (fair to clear).
+// Design rule so the player is never stuck: the two rows just above the
+// ground (5 and 6) hold NO bricks, so there is always a clear corridor to run
+// and jump through. Bricks only float at rows 1-4 (coins to grab / break).
+// Ground gaps are a fair 2 tiles.
 const levels = <List<String>>[
   [
     '                                                                      ',
+    '                                                                      ',
     '              o                             o o o                     ',
-    '           ==o==                            =====                     ',
-    '                          ooo                                         ',
-    '       o          G       ===            o          ==o==      o      ',
-    '      ===        E                 o          E              =====   F',
-    '  P          o        o       E        o           o      E          ',
-    'XXXXXXXXXXXXX  XXXXXXXXXXXXXXX  XXXXXXXXXXXX  XXXXXXXXXXXXX  XXXXXXXXXXX',
+    '           ==o==            ===             =====                     ',
+    '                      ===           ==o==                             ',
+    '       G       o                                     o       o        ',
+    '  P        o     E       o      E         o      E        o         F  ',
+    'XXXXXXXXXXXXX  XXXXXXXXXXXXX  XXXXXXXXXXXX  XXXXXXXXXXXX  XXXXXXXXXXXXXX',
   ],
   [
     '                                                                              ',
-    '         o o          o                   ==o==                               ',
-    '        =====      ==o==                                  o o o                ',
-    '              T               ooo                         =====                ',
-    '     o           o        E          o         o                   o          ',
-    '    ===     E              G    ===        E        ==o==      E            F  ',
-    ' P      o        o                   o                     o        o         ',
-    'XXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXXXXXXXXXX',
+    '         o o                              o o o                                ',
+    '        =====          ==o==                               ==o==               ',
+    '                              ===o===                                          ',
+    '      o          ooo                      o           o                        ',
+    '    T      o        G          o      o        o           o          o        ',
+    ' P     E        o        E          o       E        o        E             F  ',
+    'XXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXX  XXXXXXXXXXXXXXXXXX ',
   ],
   [
     '                                                                                  ',
-    '            o o o              ==o==                 o o                           ',
-    '           =======                             G     ===                           ',
-    '                       ooo              E                      ==o==               ',
-    '      G        E                 o            o          E               o         ',
-    '   ===              o      ===        o   ===        o          ===           F    ',
-    ' P       o   E            o        o          E          o          o   E          ',
+    '            o o o                            o o                                   ',
+    '           =======             ==o==         =====                                 ',
+    '                       ooo              ===o===             ==o==                  ',
+    '      o        o                 o            o          o               o         ',
+    '   G       o      G        o          o            o          T       o        o   ',
+    ' P       o   E            o        o          E          o          o   E        F ',
     'XXXXXXXXXXX  XXXXXXXXX  XXXXXXXXXXX  XXXXXXXXX  XXXXXXXXXXX  XXXXXXXXX  XXXXXXXXXXXXX',
   ],
   [
     '                                                                                      ',
-    '      o o         ==o==            T              o o o            ==o==               ',
-    '     =====                    ===              =======                      o          ',
-    '                 ooo                   E                        ==o==      ===         ',
-    '   G      E              o      E            o        E               o          o     ',
-    '  ===           o   ===      o       ===         o        ==o==            E        F  ',
-    ' P      o   E           o          o       E           o         o    E        o       ',
-    'XXXXXXXXX  XXXXXXXXXX  XXXXXXXXX  XXXXXXXXXX  XXXXXXXXX  XXXXXXXXXX  XXXXXXXXX  XXXXXXXX',
+    '      o o         ==o==                          o o o             ==o==               ',
+    '     =====                    ===              =======                                 ',
+    '                 ooo                   ===o===                  ==o===                 ',
+    '   o      o              o            o            o                 o          o      ',
+    '  G    T       o   G         o            o   T        o        o          o        o  ',
+    ' P      o   E           o          o       E           o         o    E        o     F ',
+    'XXXXXXXXX  XXXXXXXXXX  XXXXXXXXX  XXXXXXXXXX  XXXXXXXXX  XXXXXXXXXX  XXXXXXXXX  XXXXXXXX ',
   ],
 ];
 
